@@ -1,8 +1,8 @@
 # `@devstreamby/document-preview`
 
-Opaque Vivliostyle CoreViewer preview session for product SPAs.
+Opaque Vivliostyle CoreViewer preview session for single-page apps.
 
-**License: AGPL-3.0** (see `LICENSE`, `NOTICE`). Depends on `@vivliostyle/core` `2.46.0` (shipped as a package dependency — consumers do not need a direct Core entry in their `package.json`).
+**License: AGPL-3.0** (see `LICENSE`, `NOTICE`). Depends on `@vivliostyle/core` `2.47.0` (shipped as a package dependency — consumers do not need a direct Core entry in their `package.json`).
 
 ## Public API
 
@@ -15,7 +15,13 @@ import {
 const session = await loadDocumentPreview(
   iframe,
   { htmlContent },
-  { userAgentRootURL: `${basePath}/vivliostyle/resources/` },
+  {
+    userAgentRootURL: `${basePath}/vivliostyle/resources/`,
+    // optional — see §5 QR slots
+    qr: {
+      encode: async (payload) => buildQrDataUrl(payload),
+    },
+  },
 );
 
 session.goToPage(2);
@@ -25,7 +31,7 @@ session.dispose();
 
 - Blank host iframe (app-owned static HTML) must contain `#vivliostyle-viewer-viewport`.
 - Does **not** export `CoreViewer` or other `@vivliostyle/core` types.
-- Product chrome (modal, i18n, UI kit) stays in the consuming app.
+- UI chrome (modal, i18n, UI kit) stays in the consuming app.
 
 ## HTML document contract
 
@@ -85,7 +91,7 @@ Rules:
 
 - Prefer both `data-running-group` and a parent `[data-document-subgroup-key]` with the **same key**.
 - `data-running-type="group"` is treated as a group slot even without `data-running-group` if the slot sits under `[data-document-subgroup-key]`.
-- After layout, group HTML is copied into matching pages (including `bottom-left` margin box when type is `group`).
+- After layout, group HTML is copied only into existing `.running-slot[data-running-type="…"]` on matching pages (never into an arbitrary margin box by name).
 
 ### 3. Pagination slots
 
@@ -103,14 +109,14 @@ Rules:
 | `.pagination-slot` | Slot to fill after layout. |
 | `[[pageNumber]]` / `[[pageTotal]]` | Placeholders replaced with 1-based indices. |
 | `data-pagination-template` | Optional; stored so re-fills keep the template. |
-| `data-pagination-mode="no-first"` | Hide pagination on the first page of the group (slot removed / bottom-right cleared). |
+| `data-pagination-mode="no-first"` | Hide pagination on the first page of the group (slot removed). |
 
 Numbering:
 
 - Pages with the same `[data-document-group-key]` share one N/M sequence.
 - Pages without a group key are numbered together as one sequence.
 
-If a page has a Vivliostyle `bottom-right` margin box and no in-box `.pagination-slot`, the package may inject a slot there using the first `.pagination-slot` template from the source HTML (fallback text: `Page [[pageNumber]]`).
+The package only fills existing `.pagination-slot` nodes after layout. Wire `@page` margin boxes with `content: element(...)` yourself — there is no inject into `@bottom-right` (or any other box) when a slot is missing.
 
 ### 4. Page signatures (footers injected after layout)
 
@@ -133,9 +139,53 @@ Declare signatures in source HTML; they are **removed before layout**, then inje
 | `data-signature-real-margin-bottom` | no | `15mm` | Bottom margin after inject. |
 | `data-signature-layout-margin-bottom` | no | `42mm` | Extra space reserved during layout. |
 
-One signature source per `data-signature-document` (first wins). Inner markup is preserved when re-injected (for example `.signature-footer` / flex footer wrappers used by the host app).
+One signature source per `data-signature-document` (first wins). Inner markup is preserved when re-injected (for example `.signature-footer` / flex footer wrappers used by the consuming app).
 
-### 5. Minimal skeleton
+### 5. QR slots
+
+Reusable after-layout fill for per-page QR markers. The package discovers slots, stamps page indices, and optionally injects images via an app-supplied encoder (logo / persistence stay in the app).
+
+**Markup** (either marker works; both may be combined):
+
+```html
+<div
+  class="qr-code-slot running-slot"
+  data-running-type="qr"
+  data-documentid="123"
+  data-targettype="1"
+  data-targetid="abc"
+  style="position: running(qrCode)">
+</div>
+```
+
+| Piece | Meaning |
+| --- | --- |
+| `.qr-code-slot` | Slot marker (kept for template compatibility). |
+| `data-running-type="qr"` | Optional running-slot form (margin-box / `position: running()`). |
+| Other `data-*` | Opaque key/value merged into the encode payload (except `data-running-type`). |
+
+**After layout** the package sets:
+
+- `data-page` — 1-based index within `[data-document-group-key]` (same rules as pagination)
+- `data-page-total` — group length
+
+Stamping applies to every discovered QR slot. Image inject (when `qr.encode` is set) prefers slots inside Vivliostyle `[data-vivliostyle-page-margin-box]` so a `position: running()` source left in page content does not get a second visible QR.
+
+**Encode option** (`PreviewLoadOptions.qr`):
+
+```ts
+qr?: {
+  encode: (payload: Record<string, string>) => Promise<string>; // image data URL
+}
+```
+
+- Payload always includes at least `page` and `pageTotal`, plus slot `data-*`.
+- Identical payloads share one `encode` call (deduped).
+- When `qr` is omitted, slots still get `data-page` / `data-page-total` so the app can encode later (e.g. on print) without a second layout.
+- Hidden (`display: none`) non-`running-slot` copies are removed; filled slots get an `<img>` (100% contain) and `data-qr-content`.
+- Inject mutates the existing slot node (does not `replaceWith` a new element).
+
+### 6. Minimal skeleton
 
 ```html
 <!DOCTYPE html>
@@ -175,6 +225,13 @@ One signature source per `data-signature-document` (first wins). Inner markup is
 
     <span class="pagination-slot">Page [[pageNumber]] / [[pageTotal]]</span>
 
+    <div
+      class="qr-code-slot running-slot"
+      data-running-type="qr"
+      data-documentid="123"
+      style="position: running(qrCode)">
+    </div>
+
     <div class="page-signature" data-signature-document="abc">
       <div class="signature-footer">Signed…</div>
     </div>
@@ -183,14 +240,16 @@ One signature source per `data-signature-document` (first wins). Inner markup is
 </html>
 ```
 
-Wire `@page` margin boxes / `element(...)` names to your own `position: running(...)` identifiers; the package does not invent `@page` rules — it only **moves and fills** marked slots after Vivliostyle lays out pages.
+Wire `@page` margin boxes / `element(...)` names to your own `position: running(...)` identifiers; the package does not invent `@page` rules, pin styles, or visual styling CSS — it only **moves and fills** marked slots after Vivliostyle lays out pages.
 
-### 6. What the package does not own
+### 7. What the package does not own
 
-- Product React chrome, i18n, routing.
+- UI chrome, i18n, routing.
 - Generating report HTML (templates stay in the app).
 - Blank-host URL / CSP nonce exclusion / `userAgentRootURL` (pass from the app).
-- Product-specific enrichment (QR, domain widgets, etc.) — emit final HTML into `htmlContent`.
+- `@page` margin-box pin / alignment CSS (app or template styles).
+- QR image generation / persistence — supply `options.qr.encode`, or stamp-only and encode in the app.
+- Other domain widgets — emit final HTML into `htmlContent`.
 
 ## Host / CSP checklist
 

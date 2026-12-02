@@ -7,6 +7,7 @@ import type {
 } from "../types";
 import { mountVivliostyleCoreViewer } from "./vivliostyleCoreViewerHost";
 import {
+    getPageContainers,
     OUTER_ZOOM_BOX_SELECTOR,
     PAGE_CONTAINER_SELECTOR,
     PAGE_INDEX_ATTR,
@@ -25,48 +26,26 @@ const toPageNav = (epage: number, epageCount: number): PreviewPageNav => ({
     last: epageCount <= 0 || epage >= epageCount,
 });
 
-const listPrintablePages = (doc: Document): HTMLElement[] =>
-    Array.from(doc.querySelectorAll<HTMLElement>(PAGE_CONTAINER_SELECTOR)).filter(
-        (element) => element.getAttribute(UNPAIRED_PAGE_ATTR) !== "true",
-    );
+/** Sheets the toolbar can navigate to (unpaired placeholders excluded). */
+const listNavigablePages = (doc: Document): HTMLElement[] =>
+    getPageContainers(doc).filter((element) => element.getAttribute(UNPAIRED_PAGE_ATTR) !== "true");
 
 /**
  * Vivliostyle keeps the spread at unscaled layout size and paints it with
  * `transform: scale(var(--viv-outputScale))`. CoreViewer.zoom sizes outer-zoom-box
  * to the *scaled* page — we do the same for the full stacked column so the
  * scrollport ends at the last sheet (no empty canvas).
+ *
+ * Stack layout (flex column, `height: auto`, `width: max-content`, clipped zoom box) is owned
+ * by `VIVLIOSTYLE_HOST_SCREEN_STACK_CSS`; this only copies the painted size onto the zoom box.
  */
 const fixStackedPreviewScrollTail = (iframe: HTMLIFrameElement): void => {
     const doc = iframe.contentDocument;
-    const win = iframe.contentWindow;
-    const viewport = doc?.getElementById(VIEWER_VIEWPORT_ID);
     const zoomBox = doc?.querySelector<HTMLElement>(OUTER_ZOOM_BOX_SELECTOR);
     const spread = doc?.querySelector<HTMLElement>(SPREAD_CONTAINER_SELECTOR);
-    if (!doc || !win || !viewport || !zoomBox || !spread) {
+    if (!doc || !zoomBox || !spread || listNavigablePages(doc).length === 0) {
         return;
     }
-
-    if (listPrintablePages(doc).length === 0) {
-        return;
-    }
-
-    // Undo earlier experiments; never override spread transform (Vivliostyle CSS).
-    zoomBox.style.removeProperty("zoom");
-    zoomBox.style.removeProperty("margin-bottom");
-    if (zoomBox.style.transform === "none" || zoomBox.style.getPropertyPriority("transform") === "important") {
-        zoomBox.style.removeProperty("transform");
-    }
-    if (spread.style.transform === "none" || spread.style.getPropertyPriority("transform") === "important") {
-        spread.style.removeProperty("transform");
-    }
-
-    // Measure stacked spread at full layout, then size zoom box to the painted (scaled) box.
-    zoomBox.style.setProperty("width", "auto", "important");
-    zoomBox.style.setProperty("height", "auto", "important");
-    zoomBox.style.setProperty("overflow", "visible", "important");
-    spread.style.setProperty("height", "auto", "important");
-    spread.style.setProperty("width", "max-content", "important");
-    void spread.offsetHeight;
 
     const painted = spread.getBoundingClientRect();
     if (painted.width <= 0 || painted.height <= 0) {
@@ -75,7 +54,6 @@ const fixStackedPreviewScrollTail = (iframe: HTMLIFrameElement): void => {
 
     zoomBox.style.setProperty("width", `${Math.ceil(painted.width)}px`, "important");
     zoomBox.style.setProperty("height", `${Math.ceil(painted.height)}px`, "important");
-    zoomBox.style.setProperty("overflow", "hidden", "important");
 };
 
 /**
@@ -145,7 +123,7 @@ const scrollPageIntoView = (iframe: HTMLIFrameElement, epage: number): void => {
     const page =
         byIndex && byIndex.getAttribute(UNPAIRED_PAGE_ATTR) !== "true"
             ? byIndex
-            : listPrintablePages(doc)[zeroBasedIndex];
+            : listNavigablePages(doc)[zeroBasedIndex];
     if (!page) {
         return;
     }
@@ -173,7 +151,7 @@ const attachScrollPageNav = (
 
     let frame = 0;
     const updateFromScroll = () => {
-        const pages = listPrintablePages(doc);
+        const pages = listNavigablePages(doc);
         if (pages.length === 0) {
             return;
         }
@@ -249,6 +227,7 @@ export const loadDocumentPreview = async (
         viewer: host.viewer,
         previewDocument,
         sourceHtml: input.htmlContent,
+        qr: options.qr,
     });
 
     let latestNav: PreviewPageNav = toPageNav(1, pageCount);

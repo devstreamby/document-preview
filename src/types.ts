@@ -1,7 +1,7 @@
 /** Public load / session contracts for `@devstreamby/document-preview`. */
 
 export type PreviewPageNav = {
-    /** 1-based page index (SportPortal parity: `epage`). */
+    /** 1-based page index. */
     epage: number;
     epageCount: number;
     first: boolean;
@@ -13,12 +13,24 @@ export type PreviewLoadInput = {
     htmlContent: string;
 };
 
+export type PreviewQrOptions = {
+    /**
+     * Build a QR image data URL from the slot payload.
+     * Payload always includes `page` and `pageTotal`, plus slot `data-*` keys.
+     */
+    encode: (payload: Record<string, string>) => Promise<string>;
+};
+
 export type PreviewLoadOptions = {
     /**
      * CoreViewer `userAgentRootURL` — directory URL ending with `/`.
      * Required for stable UA resolution on CSP hosts.
      */
     userAgentRootURL: string;
+    /**
+     * Optional QR fill after layout. When omitted, slots still receive page/pageTotal attrs.
+     */
+    qr?: PreviewQrOptions;
 };
 
 export type PreviewPrintResult = { ok: true; pageCount: number } | { ok: false; reason: string };
@@ -33,11 +45,4 @@ export type PreviewSession = {
     goToPage: (epage: number) => void;
     print: () => PreviewPrintResult;
     dispose: () => void;
-};
-
-/** Internal Core load outcome — not part of the public package surface. */
-export type PreviewLoadResult = {
-    status: "ready" | "error";
-    errorMessage?: string;
-    pageCount?: number;
 };

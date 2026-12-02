@@ -4,5 +4,6 @@ export type {
     PreviewLoadOptions,
     PreviewPageNav,
     PreviewPrintResult,
+    PreviewQrOptions,
     PreviewSession,
 } from "./types";

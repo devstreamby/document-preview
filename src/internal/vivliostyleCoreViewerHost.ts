@@ -1,7 +1,13 @@
 import { CoreViewer, PageViewMode, type Payload } from "@vivliostyle/core";
-import type { PreviewLoadResult } from "../types";
 import { VIEWER_VIEWPORT_ID } from "./vivliostyleDom";
 import { VIVLIOSTYLE_HOST_PRINT_CSS, VIVLIOSTYLE_HOST_SCREEN_STACK_CSS } from "./vivliostyleHostCss";
+
+/** CoreViewer load outcome. */
+export type PreviewLoadResult = {
+    status: "ready" | "error";
+    errorMessage?: string;
+    pageCount?: number;
+};
 
 export type VivliostyleCoreViewerHost = {
     viewer: CoreViewer;
@@ -11,12 +17,53 @@ export type VivliostyleCoreViewerHost = {
 
 const HOST_STYLE_ELEMENT_ID = "vivliostyle-preview-host-css";
 
+/** Which mount currently owns each viewport node. */
+const viewportOwners = new WeakMap<HTMLElement, object>();
+
 const VIEWER_OPTIONS = {
     renderAllPages: true,
     pageViewMode: PageViewMode.SINGLE_PAGE,
     fitToScreen: false,
     // Browser zoom must not re-layout fixed @page reports (flicker / single-page stack break).
     autoResize: false,
+};
+
+/**
+ * CoreViewer has no dispose API. Remounts (React Strict Mode / html refresh) on a
+ * persistent srcDoc host leave the previous viewer alive; its late pagination then
+ * appends another copy of every page into the same viewport. Replace the viewport
+ * node so the previous viewer only mutates a detached tree.
+ */
+const claimFreshViewport = (frameDocument: Document): { viewport: HTMLElement; ownerToken: object } => {
+    const current = frameDocument.getElementById(VIEWER_VIEWPORT_ID);
+    if (!current?.parentNode) {
+        throw new Error("Failed to find Vivliostyle viewport element in preview host");
+    }
+
+    const viewport = current.cloneNode(false) as HTMLElement;
+    viewport.id = VIEWER_VIEWPORT_ID;
+    current.parentNode.replaceChild(viewport, current);
+
+    const ownerToken = {};
+    viewportOwners.set(viewport, ownerToken);
+    return { viewport, ownerToken };
+};
+
+const releaseViewportIfOwned = (viewport: HTMLElement, ownerToken: object): void => {
+    if (viewportOwners.get(viewport) !== ownerToken) {
+        return;
+    }
+
+    viewportOwners.delete(viewport);
+
+    if (!viewport.isConnected || !viewport.parentNode) {
+        viewport.replaceChildren();
+        return;
+    }
+
+    const replacement = viewport.cloneNode(false) as HTMLElement;
+    replacement.id = VIEWER_VIEWPORT_ID;
+    viewport.parentNode.replaceChild(replacement, viewport);
 };
 
 const waitForViewerReady = (viewer: CoreViewer): Promise<PreviewLoadResult> =>
@@ -116,12 +163,7 @@ export const mountVivliostyleCoreViewer = async (
 
     ensureHostStyles(frameDocument);
 
-    const viewportElement = frameDocument.getElementById(VIEWER_VIEWPORT_ID);
-    if (!viewportElement) {
-        throw new Error("Failed to find Vivliostyle viewport element in preview host");
-    }
-
-    viewportElement.replaceChildren();
+    const { viewport: viewportElement, ownerToken } = claimFreshViewport(frameDocument);
 
     // Blob URLs inherit the creating document's CSP. Create them in the preview-host
     // iframe (nonce-excluded) so Vivliostyle inline <style> is not judged by Admin SPA nonce CSP.
@@ -148,6 +190,7 @@ export const mountVivliostyleCoreViewer = async (
             documentBlobURL,
             dispose: () => {
                 frameWindow.URL.revokeObjectURL(documentBlobURL);
+                releaseViewportIfOwned(viewportElement, ownerToken);
             },
         },
         result,

@@ -4,7 +4,6 @@ import {
     OUTER_ZOOM_BOX_SELECTOR,
     PAGE_CONTAINER_SELECTOR,
     PRINT_PAGE_ATTR,
-    PRINT_PAGE_LAST_ATTR,
     PRINT_PAGE_SKIP_ATTR,
     SPREAD_CONTAINER_SELECTOR,
     UNPAIRED_PAGE_ATTR,
@@ -37,7 +36,8 @@ export const VIVLIOSTYLE_HOST_SCREEN_STACK_CSS = `
 
   /*
    * Vivliostyle model: spread is unscaled + transform:scale(--viv-outputScale);
-   * outer-zoom-box must be sized to scaled bounds (see CoreViewer.zoom).
+   * outer-zoom-box must be sized to scaled bounds (width/height are set by the
+   * preview engine from the painted spread; layout and clipping stay here).
    */
   ${OUTER_ZOOM_BOX_SELECTOR} {
     overflow: hidden !important;
@@ -83,6 +83,7 @@ export const VIVLIOSTYLE_HOST_SCREEN_STACK_CSS = `
 /**
  * `@media print` for already-paginated sheets. Neutralize publication
  * `page-break-*` inside containers or the browser appends a blank trailing page.
+ * Sheet breaks are applied in JS via `break-before` (not `break-after`).
  */
 export const VIVLIOSTYLE_HOST_PRINT_CSS = `
 @media print {
@@ -145,18 +146,15 @@ export const VIVLIOSTYLE_HOST_PRINT_CSS = `
     overflow: hidden !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
-    page-break-after: always !important;
-    break-after: page !important;
+    page-break-after: auto !important;
+    break-after: auto !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
 
-  ${PAGE_CONTAINER_SELECTOR}[${PRINT_PAGE_LAST_ATTR}] {
-    page-break-after: avoid !important;
-    break-after: avoid !important;
-  }
-
+  /* Publication breaks inside an already-paginated sheet only append blank pages. */
   ${PAGE_CONTAINER_SELECTOR}[${PRINT_PAGE_ATTR}] .document,
+  ${PAGE_CONTAINER_SELECTOR}[${PRINT_PAGE_ATTR}] .page-break,
   ${PAGE_CONTAINER_SELECTOR}[${PRINT_PAGE_ATTR}] .page-break-before,
   ${PAGE_CONTAINER_SELECTOR}[${PRINT_PAGE_ATTR}] .page-break-after {
     page-break-before: auto !important;

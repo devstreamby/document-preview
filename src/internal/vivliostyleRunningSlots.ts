@@ -1,9 +1,6 @@
-import {
-    getPageContainers,
-    MARGIN_BOX_BOTTOM_LEFT_SELECTOR,
-    parseHtmlDocument,
-    resolvePageSubGroupKey,
-} from "./vivliostyleDom";
+import { getPageContainers, resolvePageSubGroupKey } from "./vivliostyleDom";
+
+const GROUP_RUNNING_SLOT_SELECTOR = ".running-slot[data-running-group], .running-slot[data-running-type='group']";
 
 export type VivliostyleGroupRunningSource = {
     type: string;
@@ -23,16 +20,15 @@ export const hoistDocumentLevelRunningSlots = (doc: Document): void => {
 
     for (const root of targets) {
         const documentLevel = Array.from(root.querySelectorAll<HTMLElement>(".running-slot")).filter(
-            (slot) => root.contains(slot) && !slot.getAttribute("data-running-group"),
+            (slot) => !slot.getAttribute("data-running-group"),
         );
 
         if (documentLevel.length === 0) {
             continue;
         }
 
-        const unique = Array.from(new Set(documentLevel));
         const fragment = doc.createDocumentFragment();
-        for (const slot of unique) {
+        for (const slot of documentLevel) {
             fragment.appendChild(slot);
         }
         root.insertBefore(fragment, root.firstChild);
@@ -44,11 +40,7 @@ export const hoistDocumentLevelRunningSlots = (doc: Document): void => {
  * `[data-running-group]` slot to the start of its subgroup root.
  */
 export const moveGroupRunningSlotsToSubgroupStart = (doc: Document): void => {
-    const groupSlots = Array.from(
-        doc.querySelectorAll<HTMLElement>(
-            ".running-slot[data-running-group], .running-slot[data-running-type='group']",
-        ),
-    );
+    const groupSlots = Array.from(doc.querySelectorAll<HTMLElement>(GROUP_RUNNING_SLOT_SELECTOR));
 
     for (const slot of groupSlots) {
         const target = slot.closest<HTMLElement>("[data-document-subgroup-key]");
@@ -59,15 +51,10 @@ export const moveGroupRunningSlotsToSubgroupStart = (doc: Document): void => {
     }
 };
 
-export const extractGroupRunningSources = (sourceHtml: string): VivliostyleGroupRunningSource[] => {
-    const doc = parseHtmlDocument(sourceHtml);
+export const extractGroupRunningSources = (doc: Document): VivliostyleGroupRunningSource[] => {
     const sources: VivliostyleGroupRunningSource[] = [];
 
-    const slots = Array.from(
-        doc.querySelectorAll<HTMLElement>(
-            ".running-slot[data-running-group], .running-slot[data-running-type='group']",
-        ),
-    );
+    const slots = Array.from(doc.querySelectorAll<HTMLElement>(GROUP_RUNNING_SLOT_SELECTOR));
 
     for (const slot of slots) {
         const type = (slot.getAttribute("data-running-type") || "group").trim();
@@ -88,32 +75,12 @@ export const extractGroupRunningSources = (sourceHtml: string): VivliostyleGroup
 };
 
 const setMarginBoxRunningHtml = (page: HTMLElement, type: string, html: string): void => {
+    // Fill only existing typed slots — never overwrite an arbitrary margin box by name.
     const typedSlots = Array.from(page.querySelectorAll<HTMLElement>(`.running-slot[data-running-type="${type}"]`));
     for (const slot of typedSlots) {
         if (slot.innerHTML !== html) {
             slot.innerHTML = html;
         }
-    }
-
-    if (type !== "group") {
-        return;
-    }
-
-    const bottomLeft = page.querySelector<HTMLElement>(MARGIN_BOX_BOTTOM_LEFT_SELECTOR);
-    if (!bottomLeft) {
-        return;
-    }
-
-    const existingSlot = bottomLeft.querySelector<HTMLElement>(".running-slot");
-    if (existingSlot) {
-        if (existingSlot.innerHTML !== html) {
-            existingSlot.innerHTML = html;
-        }
-        return;
-    }
-
-    if (bottomLeft.innerHTML !== html) {
-        bottomLeft.innerHTML = html;
     }
 };
 

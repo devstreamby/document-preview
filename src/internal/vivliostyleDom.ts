@@ -20,16 +20,12 @@ export const PAGE_COLUMN_SELECTOR = `[${PAGE_COLUMN_ATTR}]`;
 
 export const PAGE_MARGIN_BOX_ATTR = "data-vivliostyle-page-margin-box";
 export const PAGE_MARGIN_BOX_SELECTOR = `[${PAGE_MARGIN_BOX_ATTR}]`;
-export const MARGIN_BOX_BOTTOM_LEFT_SELECTOR = `[${PAGE_MARGIN_BOX_ATTR}="bottom-left"]`;
-export const MARGIN_BOX_BOTTOM_RIGHT_SELECTOR = `[${PAGE_MARGIN_BOX_ATTR}="bottom-right"]`;
 
 export const UNPAIRED_PAGE_ATTR = "data-vivliostyle-unpaired-page";
 export const PAGE_SIDE_ATTR = "data-vivliostyle-page-side";
 export const PAGE_INDEX_ATTR = "data-vivliostyle-page-index";
 
-export const PRINT_SURFACE_STYLE_ATTR = "data-vivliostyle-print-surface";
 export const PRINT_PAGE_ATTR = "data-vivliostyle-print-page";
-export const PRINT_PAGE_LAST_ATTR = "data-vivliostyle-print-page-last";
 export const PRINT_PAGE_SKIP_ATTR = "data-vivliostyle-print-page-skip";
 
 export const parseHtmlDocument = (html: string): Document => new DOMParser().parseFromString(html, "text/html");
@@ -39,6 +35,44 @@ export const getPageContainers = (previewDocument: Document): HTMLElement[] =>
 
 export const resolvePageGroupKey = (page: HTMLElement): string | null =>
     page.querySelector<HTMLElement>("[data-document-group-key]")?.getAttribute("data-document-group-key") ?? null;
+
+export type PageGroupIndex = {
+    page: HTMLElement;
+    /** 1-based index within the page group (or ungrouped sequence). */
+    number: number;
+    total: number;
+};
+
+/** Number pages by `[data-document-group-key]`; ungrouped pages share one sequence. */
+export const analyzePagesByGroup = (pages: HTMLElement[]): PageGroupIndex[] => {
+    const groups = new Map<string, HTMLElement[]>();
+    const ungrouped: HTMLElement[] = [];
+
+    for (const page of pages) {
+        const groupKey = resolvePageGroupKey(page);
+        if (!groupKey) {
+            ungrouped.push(page);
+            continue;
+        }
+        const list = groups.get(groupKey) ?? [];
+        list.push(page);
+        groups.set(groupKey, list);
+    }
+
+    const result: PageGroupIndex[] = [];
+
+    for (const groupPages of groups.values()) {
+        groupPages.forEach((page, index) => {
+            result.push({ page, number: index + 1, total: groupPages.length });
+        });
+    }
+
+    ungrouped.forEach((page, index) => {
+        result.push({ page, number: index + 1, total: ungrouped.length });
+    });
+
+    return result;
+};
 
 export const resolvePageSubGroupKey = (page: HTMLElement): string | null =>
     page.querySelector<HTMLElement>("[data-document-subgroup-key]")?.getAttribute("data-document-subgroup-key") ?? null;

@@ -1,5 +1,8 @@
 import type { CoreViewer, Payload } from "@vivliostyle/core";
+import type { PreviewQrOptions } from "../types";
+import { parseHtmlDocument } from "./vivliostyleDom";
 import { extractPaginationTemplate, fillPaginationSlots } from "./vivliostylePagination";
+import { fillQrSlots } from "./vivliostyleQrSlots";
 import {
     extractGroupRunningSources,
     fillGroupRunningSlots,
@@ -22,19 +25,21 @@ export type VivliostyleUxAdapterInput = {
     viewer: CoreViewer;
     previewDocument: Document;
     sourceHtml: string;
+    qr?: PreviewQrOptions;
 };
 
 const INJECTED_SIGNATURE_HOST_SELECTOR = ".injected-signature-host";
 
-const applyUxPasses = (
+const applyUxPasses = async (
     previewDocument: Document,
-    sourceHtml: string,
+    sourceDocument: Document,
     signatureSources: VivliostyleSignatureSource[],
     groupRunningSources: VivliostyleGroupRunningSource[],
     paginationTemplate: string | null,
     force: boolean,
-): void => {
-    ensureSourceDocumentStyles(previewDocument, sourceHtml);
+    qr?: PreviewQrOptions,
+): Promise<void> => {
+    ensureSourceDocumentStyles(previewDocument, sourceDocument);
     ensureInjectedSignatureViewStyles(previewDocument);
 
     const hasInjectedSignatures = Boolean(previewDocument.querySelector(INJECTED_SIGNATURE_HOST_SELECTOR));
@@ -46,21 +51,17 @@ const applyUxPasses = (
 
     fillGroupRunningSlots(previewDocument, groupRunningSources);
     fillPaginationSlots(previewDocument, paginationTemplate);
+    await fillQrSlots(previewDocument, qr?.encode);
 };
 
 /** Run UX adapters when pagination completes (`loaded` / `paginationprogress`). */
 export const mountVivliostyleUxAdapters = (input: VivliostyleUxAdapterInput): VivliostyleUxAdapterHandle => {
-    const { viewer, previewDocument, sourceHtml } = input;
-    if (!previewDocument) {
-        throw new Error("Vivliostyle UX adapters require previewDocument");
-    }
-    if (!viewer) {
-        throw new Error("Vivliostyle UX adapters require CoreViewer instance");
-    }
+    const { viewer, previewDocument, sourceHtml, qr } = input;
 
-    const signatureSources = extractSignatureSources(sourceHtml);
-    const groupRunningSources = extractGroupRunningSources(sourceHtml);
-    const paginationTemplate = extractPaginationTemplate(sourceHtml);
+    const sourceDocument = parseHtmlDocument(sourceHtml);
+    const signatureSources = extractSignatureSources(sourceDocument);
+    const groupRunningSources = extractGroupRunningSources(sourceDocument);
+    const paginationTemplate = extractPaginationTemplate(sourceDocument);
     let disposed = false;
     let scheduled = false;
     let applying = false;
@@ -70,18 +71,17 @@ export const mountVivliostyleUxAdapters = (input: VivliostyleUxAdapterInput): Vi
             return;
         }
         applying = true;
-        try {
-            applyUxPasses(
-                previewDocument,
-                sourceHtml,
-                signatureSources,
-                groupRunningSources,
-                paginationTemplate,
-                force,
-            );
-        } finally {
+        void applyUxPasses(
+            previewDocument,
+            sourceDocument,
+            signatureSources,
+            groupRunningSources,
+            paginationTemplate,
+            force,
+            qr,
+        ).finally(() => {
             applying = false;
-        }
+        });
     };
 
     const schedulePass = () => {

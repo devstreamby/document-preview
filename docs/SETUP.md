@@ -8,31 +8,21 @@ Scope `@devstreamby` matches the GitHub owner `devstreamby` (required by GitHub 
 
 ## Steps
 
-### 1. Push (first time)
-
-```powershell
-cd D:\Projects\BuildingBlocks\document-preview
-git add .
-git commit -m "Initial @devstreamby/document-preview 0.1.0"
-git remote add origin https://github.com/devstreamby/document-preview.git
-git branch -M master
-git push -u origin master
-```
-
-### 2. CI
+### 1. CI
 
 Push/PR → workflow **CI** (typecheck + build).
 
-### 3. First publish
+### 2. Publish a version
 
-1. Confirm `"version": "0.1.0"` in `package.json`.
-2. GitHub → Releases → Draft → tag `v0.1.0` → Publish release.
-3. Actions → **Publish** should succeed.
-4. Confirm Packages shows `@devstreamby/document-preview` (keep **Private**).
+1. Confirm `"version"` in `package.json`.
+2. Merge to `master`.
+3. GitHub → Releases → Draft → tag `vX.Y.Z` → Publish release.
+4. Actions → **Publish** should succeed.
+5. Confirm Packages shows `@devstreamby/document-preview` (keep **Private**).
 
-### 4. Consume in SportPortal
+### 3. Consume in an app
 
-Grant the consumer access: org/repo package permissions, or use a PAT from an account that can read the private package (`read:packages`).
+Grant the consumer access: org/repo package permissions, or use a PAT with `read:packages`.
 
 `.npmrc`:
 
@@ -44,19 +34,13 @@ Grant the consumer access: org/repo package permissions, or use a PAT from an ac
 `package.json`:
 
 ```json
-"@devstreamby/document-preview": "0.1.0"
+"@devstreamby/document-preview": "0.1.7"
 ```
 
-Remove `file:` dependency and the temporary Vite `@vivliostyle/core` alias.
-
-```powershell
-cd D:\Projects\SportPortal\source\SportPortal.WEB\App
-$env:GITHUB_TOKEN = "<PAT with read:packages>"
+```bash
+cd /path/to/consumer-app
+export GITHUB_TOKEN="<PAT with read:packages>"
 npm install
 ```
 
-CI of SportPortal: put the same token in a secret (e.g. `GH_PACKAGES_TOKEN`) and write `.npmrc` in the job before `npm ci`.
-
-### 5. Later versions
-
-Bump `version` → merge to `master` → GitHub Release `vX.Y.Z` → bump consumer dependency.
+CI: put the same token in a secret (e.g. `GH_PACKAGES_TOKEN`) and write `.npmrc` in the job before `npm ci`.

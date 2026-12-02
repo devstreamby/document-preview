@@ -5,7 +5,6 @@ import {
     PAGE_COLUMN_SELECTOR,
     PAGE_MARGIN_BOX_ATTR,
     PAGE_MARGIN_BOX_SELECTOR,
-    parseHtmlDocument,
     resolvePageDocumentId,
 } from "./vivliostyleDom";
 
@@ -68,14 +67,16 @@ const INJECTED_SIGNATURE_VIEW_CSS = `
 const INJECTED_SIGNATURE_STYLE_ID = "vivliostyle-injected-signature-styles";
 const SOURCE_DOCUMENT_STYLE_ID = "vivliostyle-source-document-styles";
 
-/** Re-publish source style tags into the preview document for post-layout signature hosts. */
-export const ensureSourceDocumentStyles = (previewDocument: Document, sourceHtml: string): void => {
+/**
+ * Re-publish source `<style>` tags into the preview document for post-layout
+ * signature hosts (and any other injected DOM that needs template visuals).
+ */
+export const ensureSourceDocumentStyles = (previewDocument: Document, sourceDocument: Document): void => {
     if (previewDocument.getElementById(SOURCE_DOCUMENT_STYLE_ID)) {
         return;
     }
 
-    const doc = parseHtmlDocument(sourceHtml);
-    const chunks = Array.from(doc.querySelectorAll("style"))
+    const chunks = Array.from(sourceDocument.querySelectorAll("style"))
         .map((style) => style.textContent?.trim() || "")
         .filter(Boolean);
 
@@ -89,8 +90,7 @@ export const ensureSourceDocumentStyles = (previewDocument: Document, sourceHtml
     (previewDocument.head || previewDocument.documentElement).appendChild(styleEl);
 };
 
-export const extractSignatureSources = (sourceHtml: string): VivliostyleSignatureSource[] => {
-    const doc = parseHtmlDocument(sourceHtml);
+export const extractSignatureSources = (doc: Document): VivliostyleSignatureSource[] => {
     const sources: VivliostyleSignatureSource[] = [];
     const seen = new Set<string>();
 
@@ -200,7 +200,6 @@ const shrinkBottomMarginAfterLayout = (
     }
 
     page.setAttribute(MARGIN_SHRUNK_ATTR, "1");
-    void page.offsetHeight;
 };
 
 const buildSignatureHost = (previewDocument: Document, source: VivliostyleSignatureSource): HTMLElement => {
